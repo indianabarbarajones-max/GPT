@@ -32,6 +32,7 @@ Depois de publicar, abra **Workers & Pages → seu app → Settings → Variable
 
 - Para IA, adicione **AI_API_KEY** como **Secret**, com uma chave válida da API da OpenAI.
 - Para Google, adicione **GOOGLE_CLIENT_ID** e **GOOGLE_CLIENT_SECRET**; guarde o segundo como **Secret**. Siga as etapas de [Google Agenda](#conectar-o-google-agenda) abaixo usando seu endereço `workers.dev`.
+- Para ativar mensagens reais no CRM, conclua primeiro o teste no modo simulado e siga os passos de [WhatsApp Business](#conectar-o-whatsapp-business).
 - Para mudar o PIN, altere **APP_PIN** como **Secret** e aplique a nova versão. As sessões anteriores serão revogadas.
 
 As alterações precisam ser aplicadas à versão publicada conforme a ação exibida no painel. **APP_ORIGIN** é opcional na Cloudflare: por padrão, o app usa o próprio endereço HTTPS que recebeu. Se definir essa variável, use o endereço completo do app, sem caminhos. Ela restringe o acesso a esse endereço.
@@ -105,6 +106,23 @@ A conexão é compartilhada pelo studio. Os compromissos marcados vão para a ag
 O consentimento é necessário e deve ser feito pelo titular da conta Google. O app não acessa a conta apenas por conhecer seu e-mail. O modo de teste do consentimento Google pode limitar o prazo de validade da autorização; siga as exigências do Google para usar a integração de forma contínua fora dos testes.
 
 Se adotar um domínio próprio, atualize **APP_ORIGIN** na hospedagem e o URI autorizado da credencial Google para o mesmo endereço antes de reconectar.
+
+## Conectar o WhatsApp Business
+
+1. Antes de conectar o número do studio, use **CRM → Caixa de entrada → Simular mensagem**. Responda à conversa, altere o lead no funil e agende um retorno. O modo inicial `simulated` funciona sem chamadas à Meta.
+2. No painel da Meta, use um app com WhatsApp Cloud API e acesso autorizado à conta WhatsApp Business do studio. Obtenha o ID do número em **API Setup**, um token com permissão `whatsapp_business_messaging` para esse número e o segredo do app. Gere um token de verificação próprio para o webhook. [Configuração da Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/get-started)
+3. Em **Variables and Secrets** na Cloudflare ou no ambiente do servidor Node, configure `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_APP_SECRET` e `WHATSAPP_VERIFY_TOKEN`. Use o campo de segredo para o token de acesso, o segredo do app e o token de verificação. Defina `WHATSAPP_MODE=live` e aplique a nova versão quando estiver pronto para receber e responder mensagens reais.
+4. Na configuração de webhooks do app da Meta, informe a URL pública HTTPS do Studio Flow com o caminho abaixo, use o mesmo `WHATSAPP_VERIFY_TOKEN` e assine o campo `messages` da conta WhatsApp Business que contém o número. [Webhooks da Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api/webhooks)
+
+   ```text
+   https://ENDERECO-DO-SEU-APP/api/integrations/whatsapp/webhook
+   ```
+
+5. Envie uma mensagem de texto ao número a partir de um contato de teste autorizado. Confirme a chegada na caixa de entrada e responda pelo CRM. O envio de texto livre fica disponível por 24 horas após a última mensagem recebida do contato. O CRM não oferece envio de modelos aprovados fora dessa janela.
+
+O CRM exibe um aviso no histórico quando recebe mídia, localização ou um cartão de contato. Os anexos ficam no WhatsApp.
+
+O modo real usa uma caixa de entrada própria para cada ID de número. Ao definir `WHATSAPP_MODE=simulated` e aplicar a configuração, o webhook e o envio real são desativados. Os dados persistidos reaparecem quando o mesmo número é reativado. O modo real exige todas as variáveis e não envia mensagens enquanto a configuração estiver incompleta. A presença dessas variáveis indica que o modo real foi configurado. O teste do passo 5 confirma o recebimento e o envio com as credenciais da conta.
 
 ## Dados, acesso e cópias de segurança
 

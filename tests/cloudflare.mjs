@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -46,7 +47,7 @@ try {
   runtime = start();
   assert.equal((await request('/api/health')).status, 200);
   assert.equal((await request('/')).status, 200);
-  for (const [path, method] of [['/api/state','GET'], ['/api/settings','PATCH'], ['/api/integrations','GET'], ['/api/assistant','POST'], ['/api/tasks','POST']]) {
+  for (const [path, method] of [['/api/state','GET'], ['/api/settings','PATCH'], ['/api/integrations','GET'], ['/api/assistant','POST'], ['/api/tasks','POST'], ['/api/crm','GET'], ['/api/crm/attention','GET'], ['/api/crm/simulate','POST']]) {
     assert.equal((await request(path, method)).status, 401, path);
   }
   assert.equal((await request('/api/state', 'GET', undefined, '', { Accept: 'text/html', 'Sec-Fetch-Dest': 'document' })).status, 401, 'API navigation must never fall through to SPA HTML');
@@ -97,10 +98,78 @@ try {
   assert.equal((await request('/api/not-found','GET',undefined,cookie)).status,404);
   console.log('PASS Cloudflare: relações preservadas e Google bloqueado até conexão real');
 
+  const crm = async (session = cookie) => {
+    const response = await request('/api/crm', 'GET', undefined, session);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const initialCrm = await crm();
+  assert.deepEqual(initialCrm, { mode: 'simulated', leads: [], reminders: [] });
+  const inbound = { name: 'Joana Teste', phone: '(11) 99123-4567', text: 'Tem vaga para aula experimental?', eventId: 'message-test-inbound-1' };
+  assert.equal((await request('/api/crm/simulate', 'POST', inbound, cookie, { Origin: 'https://unrelated.example' })).status, 403);
+  assert.equal((await request('/api/crm/simulate', 'POST', { ...inbound, phone: '1234' }, cookie)).status, 400);
+  const received = await request('/api/crm/simulate', 'POST', inbound, cookie);
+  assert.equal(received.status, 201);
+  const { leadId } = await received.json();
+  const replay = await request('/api/crm/simulate', 'POST', inbound, cookie);
+  assert.equal(replay.status, 200);
+  assert.deepEqual(await replay.json(), { leadId });
+  const nextInbound = await request('/api/crm/simulate', 'POST', {
+    ...inbound, phone: '+55 11 99123-4567', text: 'De preferência pela manhã.', eventId: 'message-test-inbound-2',
+  }, cookie);
+  assert.equal(nextInbound.status, 201);
+  assert.deepEqual(await nextInbound.json(), { leadId });
+  const messagesPath = `/api/crm/leads/${leadId}/messages`;
+  const threadResponse = await request(messagesPath, 'GET', undefined, second.cookie);
+  assert.equal(threadResponse.status, 200);
+  const thread = await threadResponse.json();
+  assert.equal(thread.canReply, true);
+  assert.deepEqual(thread.messages.map(message => message.direction), ['inbound', 'inbound']);
+  const firstMessage = thread.messages.find(message => message.text === inbound.text);
+  const nextMessage = thread.messages.find(message => message.text === 'De preferência pela manhã.');
+  assert.ok(firstMessage && nextMessage);
+  const [lead] = (await crm()).leads;
+  assert.equal(lead.id, leadId);
+  assert.equal(lead.phone, '5511991234567');
+  assert.equal(lead.stage, 'new');
+  assert.equal(lead.unread, 2);
+  assert.deepEqual(await (await request('/api/crm/attention', 'GET', undefined, cookie)).json(), { mode: 'simulated', unread: 2, due: 0 });
+  assert.equal((await request(`/api/crm/leads/${leadId}/read`, 'POST', { through: firstMessage.id }, second.cookie)).status, 204);
+  assert.equal((await crm()).leads[0].unread, 1);
+  assert.equal((await request(`/api/crm/leads/${leadId}/read`, 'POST', { through: nextMessage.id }, second.cookie)).status, 204);
+  assert.equal((await crm()).leads[0].unread, 0);
+  const replyPayload = { text: 'Sim, temos aula experimental na quarta.', requestId: 'message-test-outbound-1' };
+  const sent = await request(messagesPath, 'POST', replyPayload, second.cookie);
+  assert.equal(sent.status, 201);
+  const sentMessage = await sent.json();
+  assert.equal(sentMessage.text, replyPayload.text);
+  assert.equal(sentMessage.direction, 'outbound');
+  assert.equal(sentMessage.status, 'simulated');
+  const repeatedReply = await request(messagesPath, 'POST', replyPayload, second.cookie);
+  assert.equal(repeatedReply.status, 200);
+  assert.equal((await repeatedReply.json()).id, sentMessage.id);
+  assert.equal((await request(`/api/crm/leads/${leadId}`, 'PATCH', { stage: 'trial' }, cookie)).status, 200);
+  const reminderResponse = await request('/api/crm/reminders', 'POST', { leadId, dueDate: '2020-01-10', note: 'Confirmar aula com Joana' }, cookie);
+  assert.equal(reminderResponse.status, 201);
+  const reminder = await reminderResponse.json();
+  assert.deepEqual(await (await request('/api/crm/attention', 'GET', undefined, cookie)).json(), { mode: 'simulated', unread: 0, due: 1 });
+  assert.equal((await request(`/api/crm/reminders/${reminder.id}`, 'PATCH', { done: true }, cookie)).status, 200);
+  assert.deepEqual(await (await request('/api/crm/attention', 'GET', undefined, cookie)).json(), { mode: 'simulated', unread: 0, due: 0 });
+  console.log('PASS Cloudflare: entrada e resposta simuladas, deduplicação, leitura e lembretes do CRM');
+
   await runtime.dispose();
   runtime = start();
   assert.equal((await state(cookie)).settings.studioMemory,'Tom acolhedor e sem promessas.');
   assert.equal((await state(cookie)).tasks[0].id,task.id);
+  const restoredCrm = await crm();
+  assert.equal(restoredCrm.leads.length, 1);
+  assert.equal(restoredCrm.leads[0].id, leadId);
+  assert.equal(restoredCrm.leads[0].stage, 'trial');
+  assert.equal(restoredCrm.leads[0].unread, 0);
+  assert.equal(restoredCrm.reminders.find(item => item.id === reminder.id)?.done, true);
+  const restoredThread = await (await request(messagesPath, 'GET', undefined, cookie)).json();
+  assert.equal(restoredThread.messages.length, 3);
+  assert.equal(restoredThread.messages.filter(message => message.id === sentMessage.id && message.text === replyPayload.text).length, 1);
   assert.equal((await request('/api/auth/logout','POST',{},cookie)).status,200);
   assert.equal((await request('/api/state','GET',undefined,cookie)).status,401);
   assert.equal((await request('/api/state','GET',undefined,second.cookie)).status,200);
@@ -157,14 +226,133 @@ try {
   await pages[0].request.patch(new URL('/api/settings',local).href,{data:{studioName:'Studio em dois dispositivos'}});
   const browserState=await (await pages[1].request.get(new URL('/api/state',local).href)).json();
   assert.equal(browserState.settings.studioName,'Studio em dois dispositivos');
-  for (const id of ['overview','routine','content','schedule','students','finance','growth','assistant','settings']) {
+  for (const id of ['overview','routine','content','schedule','students','finance','growth','assistant','settings','crm']) {
     await pages[1].goto(new URL('/#'+id,local).href);
     await pages[1].locator('main h1').waitFor();
     assert.ok(await pages[1].evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),id);
   }
   assert.deepEqual(errors,[]);
   await browser.close(); browser=undefined;
-  console.log('PASS Cloudflare: login em dois navegadores e nove telas no celular sem erros');
+  console.log('PASS Cloudflare: login em dois navegadores e dez telas no celular sem erros');
+
+  const webhookPath = '/api/integrations/whatsapp/webhook';
+  const meta = {
+    WHATSAPP_MODE: 'live', WHATSAPP_PHONE_NUMBER_ID: '100123', WHATSAPP_ACCESS_TOKEN: 'test-meta-access-token',
+    WHATSAPP_APP_SECRET: 'test-meta-app-secret', WHATSAPP_VERIFY_TOKEN: 'test-meta-verify-token',
+  };
+  const verification = new URLSearchParams({ 'hub.mode': 'subscribe', 'hub.verify_token': meta.WHATSAPP_VERIFY_TOKEN, 'hub.challenge': '89451234' });
+  assert.equal((await request(`${webhookPath}?${verification}`)).status, 404);
+  await runtime.dispose();
+  runtime = start({ WHATSAPP_MODE: 'live' }, noNetwork);
+  assert.deepEqual(await crm(second.cookie), { mode: 'unavailable', leads: [], reminders: [] });
+  assert.equal((await request(`${webhookPath}?${verification}`)).status, 404);
+
+  const metaMock = createFetchMock();
+  metaMock.disableNetConnect();
+  let graphRequest;
+  let graphHeaders;
+  metaMock.get('https://graph.facebook.com').intercept({
+    method: 'POST', path: '/v25.0/100123/messages',
+  }).reply(200, options => {
+    graphRequest = new Response(options.body).json();
+    graphHeaders = options.headers;
+    return { messages: [{ id: 'wamid.test-outbound-1' }] };
+  });
+  await runtime.dispose();
+  runtime = start(meta, metaMock);
+  assert.deepEqual(await crm(second.cookie), { mode: 'live', leads: [], reminders: [] });
+  assert.equal((await request(messagesPath, 'GET', undefined, second.cookie)).status, 404);
+  assert.equal((await request('/api/crm/simulate', 'POST', inbound, second.cookie)).status, 409);
+  const verified = await request(`${webhookPath}?${verification}`);
+  assert.equal(verified.status, 200);
+  assert.equal(await verified.text(), '89451234');
+  verification.set('hub.verify_token', 'wrong-token');
+  assert.equal((await request(`${webhookPath}?${verification}`)).status, 403);
+
+  const webhook = (phoneNumberId, value) => JSON.stringify({ object: 'whatsapp_business_account', entry: [{
+    changes: [{ field: 'messages', value: { metadata: { phone_number_id: phoneNumberId }, ...value } }],
+  }] });
+  const signature = raw => `sha256=${createHmac('sha256', meta.WHATSAPP_APP_SECRET).update(raw).digest('hex')}`;
+  const deliver = (raw, signed = signature(raw)) => request(webhookPath, 'POST', raw, '', { Origin: '', 'X-Hub-Signature-256': signed });
+  const makeInbound = (phone, name, id, text, at = Date.now()) => ({
+    contacts: [{ wa_id: phone, profile: { name } }],
+    messages: [{ id, from: phone, timestamp: String(Math.floor(at / 1000)), type: 'text', text: { body: text } }],
+  });
+  const liveInbound = makeInbound(lead.phone, 'Contato WhatsApp', 'wamid.test-inbound-1', 'Mensagem do transporte simulado da Meta');
+  const raw = webhook(meta.WHATSAPP_PHONE_NUMBER_ID, liveInbound);
+  assert.equal((await request(webhookPath, 'POST', raw)).status, 403);
+  assert.equal((await deliver(`${raw} `, signature(raw))).status, 403);
+  assert.equal((await deliver(webhook('100456', liveInbound))).status, 200);
+  assert.deepEqual((await crm(second.cookie)).leads, []);
+  assert.equal((await deliver(raw)).status, 200);
+  assert.equal((await deliver(raw)).status, 200);
+  const liveSnapshot = await crm(second.cookie);
+  assert.equal(liveSnapshot.leads.length, 1);
+  const [liveLead] = liveSnapshot.leads;
+  assert.notEqual(liveLead.id, leadId);
+  assert.equal(liveLead.phone, lead.phone);
+  assert.equal(liveLead.name, 'Contato WhatsApp');
+  assert.equal(liveLead.unread, 1);
+  const liveMessagesPath = `/api/crm/leads/${liveLead.id}/messages`;
+  const liveThread = await (await request(liveMessagesPath, 'GET', undefined, second.cookie)).json();
+  assert.equal(liveThread.canReply, true);
+  assert.ok(liveThread.replyUntil);
+  assert.equal(liveThread.messages.length, 1);
+
+  const liveReplyPayload = { ...replyPayload, text: 'Resposta pela API simulada da Meta.' };
+  const liveReply = await request(liveMessagesPath, 'POST', liveReplyPayload, second.cookie);
+  assert.equal(liveReply.status, 201, JSON.stringify({ body: await liveReply.clone().text(), pending: metaMock.pendingInterceptors().map(item => item.path) }));
+  const liveMessage = await liveReply.json();
+  assert.equal(liveMessage.status, 'accepted');
+  const graphBody = await graphRequest;
+  assert.equal(new Headers(graphHeaders).get('authorization'), `Bearer ${meta.WHATSAPP_ACCESS_TOKEN}`);
+  assert.equal(graphBody.messaging_product, 'whatsapp');
+  assert.equal(graphBody.to, lead.phone);
+  assert.deepEqual(graphBody.text, { body: liveReplyPayload.text, preview_url: false });
+  assert.equal(graphBody.biz_opaque_callback_data, liveMessage.id);
+  const liveRepeat = await request(liveMessagesPath, 'POST', liveReplyPayload, second.cookie);
+  assert.equal(liveRepeat.status, 200);
+  assert.equal((await liveRepeat.json()).id, liveMessage.id);
+  assert.deepEqual(metaMock.pendingInterceptors(), []);
+  const status = value => webhook(meta.WHATSAPP_PHONE_NUMBER_ID, { statuses: [{
+    id: 'wamid.test-outbound-1', status: value, timestamp: String(Math.floor(Date.now() / 1000)),
+    biz_opaque_callback_data: graphBody.biz_opaque_callback_data,
+  }] });
+  assert.equal((await deliver(status('delivered'))).status, 200);
+  assert.equal((await deliver(status('sent'))).status, 200);
+  const withStatus = await (await request(liveMessagesPath, 'GET', undefined, second.cookie)).json();
+  assert.equal(withStatus.messages.find(message => message.id === liveMessage.id)?.status, 'delivered');
+  const expiredInbound = makeInbound('5511988889999', 'Contato antigo', 'wamid.test-inbound-expired', 'Conversa fora da janela', Date.now() - 25 * 60 * 60 * 1000);
+  assert.equal((await deliver(webhook(meta.WHATSAPP_PHONE_NUMBER_ID, expiredInbound))).status, 200);
+  const expiredLead = (await crm(second.cookie)).leads.find(item => item.name === 'Contato antigo');
+  assert.ok(expiredLead);
+  const expiredMessagesPath = `/api/crm/leads/${expiredLead.id}/messages`;
+  assert.equal((await (await request(expiredMessagesPath, 'GET', undefined, second.cookie)).json()).canReply, false);
+  assert.equal((await request(expiredMessagesPath, 'POST', { ...liveReplyPayload, requestId: 'expired-reply' }, second.cookie)).status, 409);
+
+  await runtime.dispose();
+  runtime = start({ ...meta, WHATSAPP_PHONE_NUMBER_ID: '100456' }, noNetwork);
+  assert.deepEqual(await crm(second.cookie), { mode: 'live', leads: [], reminders: [] });
+  assert.equal((await request(liveMessagesPath, 'GET', undefined, second.cookie)).status, 404);
+  assert.equal((await deliver(raw)).status, 200);
+  assert.deepEqual((await crm(second.cookie)).leads, []);
+  assert.equal((await deliver(webhook('100456', liveInbound))).status, 200);
+  assert.notEqual((await crm(second.cookie)).leads[0].id, liveLead.id);
+
+  await runtime.dispose();
+  runtime = start(meta, noNetwork);
+  assert.equal((await crm(second.cookie)).leads.find(item => item.phone === lead.phone)?.id, liveLead.id);
+  const restoredLiveThread = await (await request(liveMessagesPath, 'GET', undefined, second.cookie)).json();
+  assert.equal(restoredLiveThread.messages.find(message => message.id === liveMessage.id)?.status, 'delivered');
+  const publicCrm = JSON.stringify(await crm(second.cookie));
+  for (const key of ['WHATSAPP_ACCESS_TOKEN', 'WHATSAPP_APP_SECRET', 'WHATSAPP_VERIFY_TOKEN']) assert.ok(!publicCrm.includes(meta[key]));
+
+  await runtime.dispose();
+  runtime = start({}, noNetwork);
+  assert.equal((await crm(second.cookie)).leads[0].id, leadId);
+  assert.equal((await request(liveMessagesPath, 'GET', undefined, second.cookie)).status, 404);
+  assert.equal((await request(webhookPath, 'POST', raw)).status, 404);
+  console.log('PASS Cloudflare: webhook assinado e Graph simulados, janela de resposta, status e isolamento por número e modo');
 
   await runtime.dispose();runtime=start({APP_PIN:'8642'});
   assert.equal((await request('/api/state','GET',undefined,second.cookie)).status,401);

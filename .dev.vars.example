@@ -1,2 +1,5 @@
 # Required secret. Enter the team's PIN in Cloudflare's secure setup field.
 APP_PIN=
+
+# CRM uses fictional data in local development and makes no calls to Meta.
+WHATSAPP_MODE=simulated

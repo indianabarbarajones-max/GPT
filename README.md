@@ -6,7 +6,8 @@ App de gestão para studios de yoga, em português, com foco na rotina da equipe
 
 - **Visão geral:** tarefas do dia, próximos conteúdos e compromissos; o financeiro continua acessível no menu.
 - **Minha rotina:** tarefas, prazos e listas diárias reutilizáveis.
-- **Comunicação:** seis modelos de WhatsApp, lembretes de acompanhamento e planejamento semanal de conteúdo. O usuário revisa e envia a mensagem no WhatsApp; o app não dispara mensagens nem publica nas redes.
+- **Marketing e conteúdo** oferece modelos editáveis, rascunhos para abrir no WhatsApp e planejamento semanal.
+- **CRM** reúne funil de leads, lembretes de retorno e caixa de entrada do WhatsApp Business. A instalação começa em modo simulado e permite testar o recebimento e a resposta pelo app.
 - **Agenda:** compromissos, aulas e reservas com limite de vagas. Cada compromisso pode ser marcado para sincronizar com o Google Agenda após a conexão da conta.
 - **Alunos:** cadastro, planos, renovação e situação. O plano não cria cobranças automaticamente.
 - **Financeiro:** lançamentos manuais, confirmação de recebimento/pagamento e exportação CSV. Totais mensais usam o vencimento dos registros quitados; não representam o extrato bancário.
@@ -73,6 +74,14 @@ A integração exige credencial OAuth de aplicativo Web do Google e autorizaçã
 
 A conexão é compartilhada. Somente compromissos marcados para o Google são sincronizados com a agenda principal da conta conectada. O status mostra erros e permite tentar novamente. Reservas de alunos não se tornam convites por e-mail. Consulte as etapas completas no [guia de publicação](docs/DEPLOY.md#conectar-o-google-agenda).
 
+## CRM e WhatsApp Business
+
+1. Abra **CRM → Caixa de entrada → Simular mensagem** e informe um nome, um telefone fictício com DDD e uma mensagem de teste.
+2. Abra a conversa e envie uma resposta simulada. O mesmo telefone fica vinculado ao mesmo lead.
+3. Mova o lead no **Funil** e agende um retorno em **Lembretes**. O sino da barra superior mostra retornos pendentes até o dia atual e mensagens não lidas.
+
+O modo simulado funciona sem credenciais da Meta. Leads, mensagens e lembretes simulados ficam separados dos dados de cada número conectado. Quando quiser ativar respostas reais por texto, siga o [guia de conexão do WhatsApp Business](docs/DEPLOY.md#conectar-o-whatsapp-business).
+
 ## Dados e limites
 
 - Na Cloudflare, o SQLite fica no armazenamento persistente do Durable Object **STUDIO**. Não remova esse recurso nem altere o identificador fixo `studio` para atualizar o app. Dados do Node/HTML não são migrados automaticamente para a Cloudflare.
@@ -80,12 +89,12 @@ A conexão é compartilhada. Somente compromissos marcados para o Google são si
 - Novos bancos começam vazios. Bancos existentes são preservados ao atualizar. Limpeza de dados deve ser uma operação explícita, com cópia de segurança.
 - Os tokens Google são criptografados. Na Cloudflare, a chave gerada fica no armazenamento privado persistente; no Node, fica junto ao banco no disco. **INTEGRATION_ENCRYPTION_KEY** permite fornecer uma chave separada no servidor. Preserve a chave e o banco nas cópias privadas.
 - Datas operacionais usam `America/Sao_Paulo`; valores monetários estão em reais.
-- Não há importação automática das planilhas, integração bancária, cobrança automática, WhatsApp Business API ou publicação automática nas redes.
+- Não há importação automática das planilhas, integração bancária, cobrança automática ou publicação automática nas redes.
 - A tela do assistente não representa o histórico da conta ChatGPT. A memória do studio é mantida nas configurações do próprio sistema.
 
 ## Demonstração em um arquivo
 
-A versão HTML baixável é independente do servidor. Seus dados ficam somente no navegador; não são sincronizados com outros dispositivos. Ela não deve ser confundida com o app online protegido por sessão no servidor.
+A versão HTML baixável é independente do servidor. Seus dados ficam somente no navegador e o CRM está disponível nas instalações que executam a API no servidor.
 
 ```bash
 npm run build:portable
@@ -103,7 +112,7 @@ npm run test:browser # Fluxos reais no navegador
 npm run test:cloudflare # Runtime Cloudflare, persistência, autenticação e navegador
 ```
 
-Os testes usam bancos temporários. Os testes de navegador usam Chromium em `/usr/bin/chromium`; **CHROMIUM_PATH** permite selecionar outro executável. Integrações verificadas com respostas simuladas não comprovam uma conexão real com Google ou OpenAI; valide cada uma na conta correspondente após configurar as credenciais.
+Os testes usam bancos temporários. Os testes de navegador usam Chromium em `/usr/bin/chromium`. Use **CHROMIUM_PATH** para selecionar outro executável. Os testes de integração com a Meta usam webhooks e respostas simulados, sem acessar a conta do studio.
 
 React + TypeScript + Vite no frontend; backend Cloudflare Workers + SQLite persistente, ou Express + SQLite nativo do Node. As regras de dados, PIN e integrações são compartilhadas. Fontes e ícones são servidos pelo próprio app.
 

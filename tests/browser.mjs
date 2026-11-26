@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 import { createApp } from '../server/app.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'studio-browser-'));
-const { app, close } = createApp({ databasePath: join(dir, 'test.sqlite'), aiApiKey: '', seedDemo: true, appPin: '2468' });
+const { app, close } = createApp({ databasePath: join(dir, 'test.sqlite'), aiApiKey: '', seedDemo: true, appPin: '2468', whatsapp: {} });
 const server = app.listen(0, '127.0.0.1');
 await new Promise(resolve => server.once('listening', resolve));
 const base = `http://127.0.0.1:${server.address().port}`;
@@ -95,6 +95,66 @@ try {
   assert.equal(await page.getByRole('button', { name: 'Plano já criado', exact: true }).isDisabled(), true);
   console.log('PASS rascunho WhatsApp sem envio, lembrete e plano editorial sem duplicação');
 
+  const leadName = 'Contato CRM Navegador';
+  const inboundText = 'Gostaria de conhecer uma aula de yoga.';
+  const replyText = 'Olá! Temos uma aula experimental na quarta.';
+  const reminderText = 'Confirmar a aula experimental';
+  const crmTab = name => page.getByRole('tab', { name, exact: true });
+  const conversation = () => page.getByRole('button', { name: `Abrir conversa com ${leadName}`, exact: true });
+  const stage = () => page.getByLabel(`Etapa de ${leadName}`, { exact: true });
+  const history = () => page.getByRole('list', { name: 'Mensagens', exact: true });
+  await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'CRM', exact: true }).click();
+  await page.getByRole('heading', { name: 'CRM', exact: true }).waitFor();
+  await crmTab('Caixa de entrada').click();
+  await page.getByRole('button', { name: 'Simular mensagem', exact: true }).click();
+  const simulation = page.getByRole('dialog', { name: 'Simular mensagem', exact: true });
+  await simulation.getByLabel('Nome do contato', { exact: true }).fill(leadName);
+  await simulation.getByLabel('Telefone / WhatsApp', { exact: true }).fill('(11) 99887-6543');
+  await simulation.getByLabel('Mensagem recebida', { exact: true }).fill(inboundText);
+  await save('Receber mensagem simulada');
+  const unread = page.getByLabel('1 mensagem não lida', { exact: true });
+  await unread.waitFor();
+  await page.getByRole('button', { name: 'Ver pendências', exact: true }).click();
+  await page.getByRole('button', { name: '1 mensagem(ns) de teste não lida(s)', exact: true }).click();
+  await conversation().click();
+  await history().getByText(inboundText, { exact: true }).waitFor();
+  await unread.waitFor({ state: 'hidden' });
+  await page.getByLabel('Resposta', { exact: true }).fill(replyText);
+  await page.getByRole('button', { name: 'Enviar resposta simulada', exact: true }).click();
+  await history().getByText(replyText, { exact: true }).waitFor();
+  await history().getByText('Simulada', { exact: true }).waitFor();
+
+  await crmTab('Funil').click();
+  const stageSaved = page.waitForResponse(response => /\/api\/crm\/leads\/[^/]+$/.test(response.url()) && response.request().method() === 'PATCH');
+  await stage().selectOption('trial');
+  assert.equal((await stageSaved).status(), 200);
+  await page.getByRole('button', { name: `Agendar retorno para ${leadName}`, exact: true }).click();
+  const reminderDialog = page.getByRole('dialog', { name: 'Novo lembrete', exact: true });
+  const chosenLead = await reminderDialog.getByRole('combobox').evaluate(select => select.selectedOptions[0]?.textContent);
+  assert.match(chosenLead, new RegExp(leadName));
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
+  await page.getByLabel('Data do retorno', { exact: true }).fill(today);
+  await page.getByLabel('Nota do retorno', { exact: true }).fill(reminderText);
+  await save('Salvar lembrete');
+  await page.getByRole('button', { name: 'Ver pendências', exact: true }).click();
+  await page.getByRole('button', { name: '1 retorno(s) até hoje', exact: true }).click();
+  await page.getByText(reminderText, { exact: true }).waitFor();
+  await page.getByRole('button', { name: `Concluir retorno de ${leadName}`, exact: true }).click();
+  await page.getByText('Concluído', { exact: true }).waitFor();
+
+  await page.reload();
+  await page.getByRole('heading', { name: 'CRM', exact: true }).waitFor();
+  await crmTab('Funil').click();
+  assert.equal(await stage().inputValue(), 'trial');
+  await crmTab('Lembretes').click();
+  await page.getByText(reminderText, { exact: true }).waitFor();
+  await page.getByText('Concluído', { exact: true }).waitFor();
+  await crmTab('Caixa de entrada').click();
+  await conversation().click();
+  await history().getByText(inboundText, { exact: true }).waitFor();
+  await history().getByText(replyText, { exact: true }).waitFor();
+  console.log('PASS CRM: entrada e resposta simuladas, funil e retorno persistem após recarregar');
+
   await go('assistant');
   await page.getByRole('button', { name: 'Prepare uma mensagem para um interessado' }).click();
   await page.locator('.chat-message.assistant').waitFor();
@@ -116,17 +176,26 @@ try {
   assert.equal((await secondPage.request.get(base+'/api/state')).status(),401);await second.close();
   console.log('PASS PIN, configurações e memória compartilhadas entre dois navegadores independentes; logout protege API');
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const id of ['overview', 'students', 'schedule', 'finance', 'routine', 'content', 'growth', 'assistant', 'settings']) {
+  for (const id of ['overview', 'students', 'schedule', 'finance', 'routine', 'content', 'growth', 'assistant', 'settings', 'crm']) {
     await go(id);
     const dimensions = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }));
     assert.ok(dimensions.content <= dimensions.viewport, `${id}: overflow ${dimensions.content}/${dimensions.viewport}`);
   }
+  await page.getByRole('heading', { name: 'CRM', exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'CRM mobile pipeline overflow');
+  await crmTab('Lembretes').click();
+  await page.getByText(reminderText, { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'CRM mobile reminders overflow');
+  await crmTab('Caixa de entrada').click();
+  await conversation().click();
+  await history().getByText(replyText, { exact: true }).waitFor();
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'CRM mobile inbox overflow');
   await page.getByRole('button', { name: 'Abrir menu', exact: true }).click();
   await page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Alunos', exact: true }).click();
   await page.getByRole('heading', { name: 'Seus alunos', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Fechar menu', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS nove telas em celular, menu acessível e nenhum erro JavaScript');
+  console.log('PASS dez telas em celular, menu acessível e nenhum erro JavaScript');
 } catch (error) {
   await page.screenshot({ path: '/tmp/studio-browser-failure.png', fullPage: true }).catch(() => {});
   throw error;

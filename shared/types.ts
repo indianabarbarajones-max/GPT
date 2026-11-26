@@ -8,8 +8,65 @@ export interface Settings { studioName: string; ownerName: string; monthlyRevenu
 export interface StudioState { students: Student[]; transactions: Transaction[]; classes: YogaClass[]; tasks: Task[]; content: ContentItem[]; goals: Goal[]; settings: Settings; demo: boolean; aiConfigured: boolean; storage?: 'browser' | 'memory' }
 export type Collection = 'students' | 'transactions' | 'classes' | 'tasks' | 'content' | 'goals';
 export type Entity = Student | Transaction | YogaClass | Task | ContentItem | Goal;
-export type View = 'overview' | 'students' | 'schedule' | 'finance' | 'routine' | 'content' | 'growth' | 'assistant' | 'settings';
+export type View = 'overview' | 'students' | 'schedule' | 'finance' | 'routine' | 'content' | 'growth' | 'assistant' | 'settings' | 'crm';
 export interface AssistantResponse { reply: string; mode: 'local' | 'ai' }
 export interface ViewProps { state: StudioState; mutate: (collection: Collection, data: Record<string, unknown>, id?: string) => Promise<void>; remove: (collection: Collection, id: string) => Promise<void>; notify: (message: string) => void; refresh?: () => Promise<void> }
 
 export interface IntegrationStatus { ai: { configured: boolean; model: string }; google: { configured: boolean; connected: boolean; calendarId: string; missing: string[] } }
+
+export const crmStages = ['new', 'contacted', 'trial', 'won', 'lost'] as const;
+export type LeadStage = typeof crmStages[number];
+export const crmStageLabels: Record<LeadStage, string> = {
+  new: 'Novo',
+  contacted: 'Em contato',
+  trial: 'Aula experimental',
+  won: 'Matriculado',
+  lost: 'Encerrado',
+};
+
+export type CrmMode = 'simulated' | 'live' | 'unavailable';
+export interface CrmLead {
+  id: string;
+  name: string;
+  phone: string;
+  stage: LeadStage;
+  createdAt: string;
+  updatedAt: string;
+}
+export type CrmMessageStatus = 'received' | 'simulated' | 'pending' | 'accepted' | 'sent' | 'delivered' | 'read' | 'failed' | 'unknown';
+export interface CrmMessage {
+  id: string;
+  leadId: string;
+  direction: 'inbound' | 'outbound';
+  text: string;
+  at: string;
+  status: CrmMessageStatus;
+  requestId?: string;
+}
+export interface CrmLeadSummary extends CrmLead {
+  unread: number;
+  lastMessage?: CrmMessage;
+}
+export interface CrmReminder {
+  id: string;
+  leadId: string;
+  dueDate: string;
+  note: string;
+  done: boolean;
+}
+export interface CrmSnapshot {
+  mode: CrmMode;
+  leads: CrmLeadSummary[];
+  reminders: CrmReminder[];
+}
+export interface CrmThread {
+  messages: CrmMessage[];
+  canReply: boolean;
+  replyUntil?: string;
+  readThrough?: string;
+}
+export interface CrmAttention {
+  mode: CrmMode;
+  unread: number;
+  due: number;
+}

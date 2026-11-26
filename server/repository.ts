@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Collection, Entity, Settings, StudioState, Transaction, YogaClass } from '../shared/types.ts';
 import { seedState } from './seed.ts';
+import { CrmStore } from './crm.ts';
 
 export const collections: Collection[] = ['students', 'transactions', 'classes', 'tasks', 'content', 'goals'];
 export const emptySettings = (): Settings => ({ studioName: 'Meu Studio', ownerName: '', monthlyRevenueTarget: 0, phone: '', email: '', address: '', instagram: '', website: '', description: '', audience: '', tone: '', services: '', studioMemory: '' });
@@ -14,9 +15,12 @@ export interface DatabaseAdapter {
 
 /** Shared data rules for Node SQLite and Cloudflare's persistent SQLite storage. */
 export class Repository {
+  readonly crm: CrmStore;
+
   constructor(private db: DatabaseAdapter, options: { seedDemo?: boolean } = {}) {
     db.run('CREATE TABLE IF NOT EXISTS records (collection TEXT NOT NULL, id TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY(collection,id))');
     db.run('CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, data TEXT NOT NULL)');
+    this.crm = new CrmStore(db);
     if (!this.getMeta<Settings>('settings')) {
       const seed = options.seedDemo ? seedState() : undefined;
       db.transaction(() => {
@@ -59,6 +63,7 @@ export class Repository {
   clearData() {
     this.db.transaction(() => {
       this.db.run('DELETE FROM records');
+      this.crm.clearData();
       this.setMeta('settings', emptySettings());
       this.setMeta('demo', false);
     });
