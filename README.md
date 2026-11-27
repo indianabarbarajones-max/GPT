@@ -9,6 +9,7 @@ App de gestão para studios de yoga, em português, com foco na rotina da equipe
 - **Marketing e conteúdo** oferece modelos editáveis, rascunhos para abrir no WhatsApp e planejamento semanal.
 - **CRM** reúne funil de leads, lembretes de retorno e caixa de entrada do WhatsApp Business. A instalação começa em modo simulado e permite testar o recebimento e a resposta pelo app.
 - **Agenda:** compromissos, aulas e reservas com limite de vagas. Cada compromisso pode ser marcado para sincronizar com o Google Agenda após a conexão da conta.
+- **Chamada** usa as aulas da agenda para registrar presenças e faltas por data e horário. A equipe pode incluir um aluno cadastrado que compareceu sem inscrição e consultar o histórico por período e aluno.
 - **Alunos:** cadastro, planos, renovação e situação. O plano não cria cobranças automaticamente.
 - **Financeiro:** lançamentos manuais, confirmação de recebimento/pagamento e exportação CSV. Totais mensais usam o vencimento dos registros quitados; não representam o extrato bancário.
 - **Crescimento:** metas com progresso manual.
@@ -87,6 +88,7 @@ O modo simulado funciona sem credenciais da Meta. Leads, mensagens e lembretes s
 - Na Cloudflare, o SQLite fica no armazenamento persistente do Durable Object **STUDIO**. Não remova esse recurso nem altere o identificador fixo `studio` para atualizar o app. Dados do Node/HTML não são migrados automaticamente para a Cloudflare.
 - No servidor Node, o SQLite padrão fica em `.data/studio.sqlite`, fora do Git. **DATABASE_PATH** permite usar um disco persistente, como `/var/data/studio.sqlite` no Render.
 - Novos bancos começam vazios. Bancos existentes são preservados ao atualizar. Limpeza de dados deve ser uma operação explícita, com cópia de segurança.
+- O histórico de chamada guarda o nome do aluno e a data, o horário e a professora da aula como estavam no registro. Excluir uma aula da agenda ou um cadastro de aluno preserva as marcações já salvas.
 - Os tokens Google são criptografados. Na Cloudflare, a chave gerada fica no armazenamento privado persistente; no Node, fica junto ao banco no disco. **INTEGRATION_ENCRYPTION_KEY** permite fornecer uma chave separada no servidor. Preserve a chave e o banco nas cópias privadas.
 - Datas operacionais usam `America/Sao_Paulo`; valores monetários estão em reais.
 - Não há importação automática das planilhas, integração bancária, cobrança automática ou publicação automática nas redes.
@@ -94,7 +96,7 @@ O modo simulado funciona sem credenciais da Meta. Leads, mensagens e lembretes s
 
 ## Demonstração em um arquivo
 
-A versão HTML baixável é independente do servidor. Seus dados ficam somente no navegador e o CRM está disponível nas instalações que executam a API no servidor.
+A versão HTML baixável é independente do servidor. Seus dados ficam somente no navegador. O CRM e a Chamada estão disponíveis nas instalações que executam a API no servidor.
 
 ```bash
 npm run build:portable

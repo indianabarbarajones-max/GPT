@@ -9,6 +9,7 @@ import { PinAuth } from './auth.ts';
 import { GoogleIntegration, GoogleIntegrationError } from './google.ts';
 import { CrmHttpError } from './crm.ts';
 import { routeCrm } from './crm-routes.ts';
+import { AttendanceHttpError, routeAttendance } from './attendance.ts';
 import { WhatsAppError, WhatsAppIntegration, whatsappWebhookBodyLimit, whatsappWebhookPath, type WhatsAppConfig } from './whatsapp.ts';
 
 interface AppOptions {
@@ -85,6 +86,10 @@ export function createApp(options: AppOptions = {}) {
     if (result.data === undefined) res.status(result.status).end();
     else res.status(result.status).json(result.data);
   });
+  app.use('/api/attendance', async (req, res) => {
+    const url = new URL(req.originalUrl, 'http://localhost');
+    res.json(await routeAttendance(store.attendance, req.method, url, async () => req.body ?? {}));
+  });
   app.get('/api/state', (_req, res) => { const state = store.state(Boolean(apiKey)); state.classes = state.classes.map(c => google.decorate(c)); res.json(state); });
   app.patch('/api/settings', (req, res) => res.json(store.setSettings(validateSettings(req.body, store.settings()))));
   app.get('/api/integrations', (_req, res) => res.json({ ai: { configured: Boolean(apiKey), model: aiModel }, google: google.status() }));
@@ -138,7 +143,7 @@ export function createApp(options: AppOptions = {}) {
   const dist = resolve('dist');
   if (existsSync(resolve(dist, 'index.html'))) { app.use(express.static(dist)); app.get('/{*path}', (_req, res) => res.sendFile(resolve(dist, 'index.html'))); }
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (error instanceof CrmHttpError || error instanceof WhatsAppError) return res.status(error.status).json({ error: error.message });
+    if (error instanceof CrmHttpError || error instanceof WhatsAppError || error instanceof AttendanceHttpError) return res.status(error.status).json({ error: error.message });
     if (error instanceof GoogleIntegrationError) return res.status(502).json({ error: error.message });
     if (error instanceof ValidationError) return res.status(400).json({ error: error.message });
     if (error instanceof SyntaxError) return res.status(400).json({ error: 'O corpo da solicitação contém JSON inválido.' });

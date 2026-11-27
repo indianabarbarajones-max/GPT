@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { request as httpRequest } from 'node:http';
 import { test, type TestContext } from 'node:test';
 import { createApp } from '../server/app.ts';
-import type { StudioState, Student, Transaction, YogaClass } from '../shared/types.ts';
+import type { AttendanceSession, StudioState, Student, Transaction, YogaClass } from '../shared/types.ts';
 import { assistant, metrics } from '../server/assistant.ts';
 import { offsetDate, seedState } from '../server/seed.ts';
 
@@ -137,6 +137,83 @@ test('class enrollment enforces capacity, unique IDs and existing students', asy
   assert.equal((await api.request(`/api/classes/${record.id}`, 'PATCH', { capacity: 1 })).status, 400);
   const after: StudioState = await (await api.request('/api/state')).json();
   assert.deepEqual(after.classes.find(item => item.id === record.id)?.studentIds, ids);
+});
+
+test('attendance is independent of enrollments and preserves history through edits, deletions, and restart', async t => {
+  const api = await fixture(t);
+  const [enrolled, guest] = ((await (await api.request('/api/state')).json()) as StudioState).students;
+  const date = '2026-11-10';
+  const registration = { title: 'Chamada de Hatha', date, startTime: '08:40', duration: 50, capacity: 1, instructor: 'Equipe', studentIds: [enrolled.id] };
+  const created = await api.request('/api/classes', 'POST', registration);
+  assert.equal(created.status, 201);
+  const cls: YogaClass = await created.json();
+  const anotherClass = await api.request('/api/classes', 'POST', { ...registration, title: 'Outra turma', startTime: '09:40' });
+  assert.equal(anotherClass.status, 201);
+  const other: YogaClass = await anotherClass.json();
+  const path = `/api/attendance/${cls.id}`;
+  const dayPath = `/api/attendance?date=${date}`;
+  const historyPath = `/api/attendance/history?from=${date}&to=${date}`;
+  const sessions = async (url: string, target: Pick<typeof api, 'request'> = api): Promise<AttendanceSession[]> => {
+    const response = await target.request(url);
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  assert.equal((await fetch(`${api.base}${dayPath}`)).status, 401);
+  assert.equal((await api.request('/api/attendance?date=2026-02-30')).status, 400);
+  assert.equal((await api.request('/api/attendance/history?from=2026-01-01&to=2027-01-03')).status, 400);
+  assert.deepEqual((await sessions(dayPath)).find(item => item.classId === cls.id), {
+    classId: cls.id, title: cls.title, date, startTime: cls.startTime, instructor: cls.instructor, studentIds: [enrolled.id], entries: [],
+  });
+  assert.deepEqual(await sessions(historyPath), []);
+  const present = { studentId: enrolled.id, status: 'present', previousStatus: null };
+  const absent = { studentId: guest.id, status: 'absent', previousStatus: null };
+  const write = (changes: unknown[], headers?: Record<string, string>) => api.request(path, 'PATCH', { date, startTime: cls.startTime, changes }, headers);
+  assert.equal((await write([present], { Origin: 'https://unrelated.example' })).status, 403);
+  assert.equal((await write([present, { ...absent, studentId: 'missing-student' }])).status, 400);
+  assert.equal((await api.request(`/api/classes/${other.id}`, 'PATCH', { startTime: '10:25' })).status, 200);
+  assert.equal((await api.request(`/api/attendance/${other.id}`, 'PATCH', { date, startTime: other.startTime, changes: [present] })).status, 409);
+  assert.deepEqual(await sessions(historyPath), []);
+  const marked = await write([present, absent]);
+  assert.equal(marked.status, 200);
+  const saved: AttendanceSession = await marked.json();
+  const entries = new Map(saved.entries.map(entry => [entry.studentId, entry]));
+  assert.equal(entries.get(enrolled.id)?.status, 'present');
+  assert.equal(entries.get(guest.id)?.status, 'absent');
+  assert.equal(entries.get(guest.id)?.studentName, guest.name);
+  assert.deepEqual(saved.studentIds, [enrolled.id]);
+  assert.deepEqual((await sessions(dayPath)).find(item => item.classId === other.id)?.entries, []);
+  const same = await write([present]);
+  assert.equal(same.status, 200);
+  assert.deepEqual(await same.json(), saved);
+  const stale = await write([{ ...absent, status: 'present', previousStatus: 'absent' }, { ...present, status: 'absent' }]);
+  assert.equal(stale.status, 409);
+  assert.deepEqual((await sessions(historyPath))[0], saved);
+  const cleared = await write([{ ...present, status: null, previousStatus: 'present' }]);
+  assert.equal(cleared.status, 200);
+  assert.deepEqual((await cleared.json()).entries.map((entry: { studentId: string }) => entry.studentId), [guest.id]);
+
+  assert.equal((await api.request(`/api/students/${guest.id}`, 'DELETE')).status, 204);
+  assert.equal((await api.request(`/api/classes/${cls.id}`, 'PATCH', { title: 'Aula remarcada', date: '2026-11-11', startTime: '10:05' })).status, 200);
+  const archived = (await sessions(historyPath))[0];
+  assert.equal(archived.title, registration.title);
+  assert.equal(archived.date, date);
+  assert.equal(archived.startTime, registration.startTime);
+  assert.equal(archived.entries[0].studentName, guest.name);
+  assert.deepEqual(archived.studentIds, []);
+  assert.equal((await sessions('/api/attendance?date=2026-11-11')).some(item => item.classId === cls.id), false);
+  const corrected = await write([{ ...absent, status: 'present', previousStatus: 'absent' }]);
+  assert.equal(corrected.status, 200);
+  const correctedArchive = await corrected.json();
+  assert.equal(correctedArchive.startTime, registration.startTime);
+  assert.equal(correctedArchive.entries[0].studentName, guest.name);
+  assert.equal(correctedArchive.entries[0].status, 'present');
+  const state: StudioState = await (await api.request('/api/state')).json();
+  assert.deepEqual(state.classes.find(item => item.id === cls.id)?.studentIds, [enrolled.id]);
+  assert.equal((await api.request(`/api/classes/${cls.id}`, 'DELETE')).status, 204);
+  await api.stop();
+  const reopened = await running(api.databasePath);
+  try { assert.deepEqual(await sessions(historyPath, reopened), [correctedArchive]); }
+  finally { await reopened.stop(); }
 });
 
 test('deleting a student removes enrollment and unlinks financial records', async t => {

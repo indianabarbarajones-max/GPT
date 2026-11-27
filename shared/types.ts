@@ -8,7 +8,7 @@ export interface Settings { studioName: string; ownerName: string; monthlyRevenu
 export interface StudioState { students: Student[]; transactions: Transaction[]; classes: YogaClass[]; tasks: Task[]; content: ContentItem[]; goals: Goal[]; settings: Settings; demo: boolean; aiConfigured: boolean; storage?: 'browser' | 'memory' }
 export type Collection = 'students' | 'transactions' | 'classes' | 'tasks' | 'content' | 'goals';
 export type Entity = Student | Transaction | YogaClass | Task | ContentItem | Goal;
-export type View = 'overview' | 'students' | 'schedule' | 'finance' | 'routine' | 'content' | 'growth' | 'assistant' | 'settings' | 'crm';
+export type View = 'overview' | 'students' | 'schedule' | 'finance' | 'routine' | 'content' | 'growth' | 'assistant' | 'settings' | 'crm' | 'attendance';
 export interface AssistantResponse { reply: string; mode: 'local' | 'ai' }
 export interface ViewProps { state: StudioState; mutate: (collection: Collection, data: Record<string, unknown>, id?: string) => Promise<void>; remove: (collection: Collection, id: string) => Promise<void>; notify: (message: string) => void; refresh?: () => Promise<void> }
 
@@ -69,4 +69,29 @@ export interface CrmAttention {
   mode: CrmMode;
   unread: number;
   due: number;
+}
+
+export type AttendanceStatus = 'present' | 'absent';
+
+export interface AttendanceEntry {
+  studentId: string;
+  studentName: string;
+  status: AttendanceStatus;
+  updatedAt: string;
+}
+
+export interface AttendanceSession {
+  classId: string;
+  title: string;
+  date: string;
+  startTime: string;
+  instructor: string;
+  studentIds: string[];
+  entries: AttendanceEntry[];
+}
+
+export interface AttendanceChange {
+  studentId: string;
+  status: AttendanceStatus | null;
+  previousStatus: AttendanceStatus | null;
 }

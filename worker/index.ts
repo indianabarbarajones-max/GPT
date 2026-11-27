@@ -7,6 +7,7 @@ import { assistant } from '../server/assistant.ts';
 import { object, validateEntity, validateSettings, ValidationError } from '../server/validation.ts';
 import { CrmHttpError } from '../server/crm.ts';
 import { routeCrm } from '../server/crm-routes.ts';
+import { AttendanceHttpError, routeAttendance } from '../server/attendance.ts';
 import { WhatsAppError, WhatsAppIntegration, whatsappWebhookBodyLimit, whatsappWebhookPath, type WhatsAppConfig } from '../server/whatsapp.ts';
 import type { Collection, Entity, YogaClass } from '../shared/types.ts';
 
@@ -105,7 +106,7 @@ export class Studio extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     try { return secureResponse(await this.route(request), request); }
     catch (error) {
-      const status = error instanceof HttpError || error instanceof CrmHttpError || error instanceof WhatsAppError
+      const status = error instanceof HttpError || error instanceof CrmHttpError || error instanceof WhatsAppError || error instanceof AttendanceHttpError
         ? error.status : error instanceof ValidationError ? 400 : error instanceof GoogleIntegrationError ? 502 : 500;
       const message = status === 500 ? 'Não foi possível concluir a operação. Tente novamente.' : (error as Error).message;
       if (status === 500) console.error('Falha interna na API:', error instanceof Error ? error.name : 'UnknownError');
@@ -160,6 +161,9 @@ export class Studio extends DurableObject<Env> {
     if (path === '/api/crm' || path.startsWith('/api/crm/')) {
       const result = await routeCrm(this.store.crm, this.whatsapp, method, path, () => bodyOf(request));
       return result.data === undefined ? new Response(null, { status: result.status }) : json(result.data, result.status);
+    }
+    if (path === '/api/attendance' || path.startsWith('/api/attendance/')) {
+      return json(await routeAttendance(this.store.attendance, method, url, () => bodyOf(request)));
     }
     if (path === '/api/state' && method === 'GET') {
       const state = this.store.state(Boolean(apiKey));

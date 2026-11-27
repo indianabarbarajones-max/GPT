@@ -47,7 +47,7 @@ try {
   runtime = start();
   assert.equal((await request('/api/health')).status, 200);
   assert.equal((await request('/')).status, 200);
-  for (const [path, method] of [['/api/state','GET'], ['/api/settings','PATCH'], ['/api/integrations','GET'], ['/api/assistant','POST'], ['/api/tasks','POST'], ['/api/crm','GET'], ['/api/crm/attention','GET'], ['/api/crm/simulate','POST']]) {
+  for (const [path, method] of [['/api/state','GET'], ['/api/settings','PATCH'], ['/api/integrations','GET'], ['/api/assistant','POST'], ['/api/tasks','POST'], ['/api/crm','GET'], ['/api/crm/attention','GET'], ['/api/crm/simulate','POST'], ['/api/attendance','GET'], ['/api/attendance/history','GET'], ['/api/attendance/test-class','PATCH']]) {
     assert.equal((await request(path, method)).status, 401, path);
   }
   assert.equal((await request('/api/state', 'GET', undefined, '', { Accept: 'text/html', 'Sec-Fetch-Dest': 'document' })).status, 401, 'API navigation must never fall through to SPA HTML');
@@ -86,7 +86,24 @@ try {
   const cls = {title:'Yoga teste',date:'2026-10-30',startTime:'08:00',duration:60,capacity:1,instructor:'Equipe',studentIds:[student.id]};
   assert.equal((await request('/api/classes','POST',{...cls,syncToGoogle:true},cookie)).status,400);
   assert.equal((await request('/api/classes','POST',{...cls,studentIds:[student.id,student.id]},cookie)).status,400);
-  assert.equal((await request('/api/classes','POST',cls,cookie)).status,201);
+  const classResponse = await request('/api/classes','POST',cls,cookie);
+  assert.equal(classResponse.status,201);
+  const attendanceClass = await classResponse.json();
+  const classAttendance = `/api/attendance/${attendanceClass.id}`;
+  const attendanceHistory = `/api/attendance/history?from=${cls.date}&to=${cls.date}`;
+  const dailySchedule = await request(`/api/attendance?date=${cls.date}`, 'GET', undefined, cookie);
+  assert.equal(dailySchedule.status, 200);
+  assert.deepEqual((await dailySchedule.json()).find(session => session.classId === attendanceClass.id)?.entries, []);
+  const mark = { date: cls.date, startTime: cls.startTime, changes: [{ studentId: student.id, status: 'present', previousStatus: null }] };
+  assert.equal((await request(classAttendance, 'PATCH', mark, cookie, { Origin: 'https://unrelated.example' })).status, 403);
+  const attendanceResponse = await request(classAttendance, 'PATCH', mark, cookie);
+  assert.equal(attendanceResponse.status, 200);
+  const attendance = await attendanceResponse.json();
+  assert.equal(attendance.entries[0].studentName, student.name);
+  assert.equal(attendance.entries[0].status, 'present');
+  const sharedHistory = await request(attendanceHistory, 'GET', undefined, second.cookie);
+  assert.equal(sharedHistory.status, 200);
+  assert.deepEqual(await sharedHistory.json(), [attendance]);
   assert.equal((await request('/api/transactions','POST',{description:'Mensalidade teste',category:'Mensalidades',type:'income',amount:180,dueDate:'2026-10-30',status:'pending',studentId:student.id},cookie)).status,201);
   assert.equal((await request(`/api/students/${student.id}`,'DELETE',undefined,cookie)).status,204);
   const afterDelete = await state(cookie);
@@ -161,6 +178,10 @@ try {
   runtime = start();
   assert.equal((await state(cookie)).settings.studioMemory,'Tom acolhedor e sem promessas.');
   assert.equal((await state(cookie)).tasks[0].id,task.id);
+  const restoredHistory = await request(attendanceHistory, 'GET', undefined, cookie);
+  assert.equal(restoredHistory.status, 200);
+  assert.deepEqual(await restoredHistory.json(), [{ ...attendance, studentIds: [] }]);
+  console.log('PASS Cloudflare: chamada protegida pelo PIN, compartilhada e preservada após a exclusão do aluno e reinício');
   const restoredCrm = await crm();
   assert.equal(restoredCrm.leads.length, 1);
   assert.equal(restoredCrm.leads[0].id, leadId);
@@ -226,14 +247,14 @@ try {
   await pages[0].request.patch(new URL('/api/settings',local).href,{data:{studioName:'Studio em dois dispositivos'}});
   const browserState=await (await pages[1].request.get(new URL('/api/state',local).href)).json();
   assert.equal(browserState.settings.studioName,'Studio em dois dispositivos');
-  for (const id of ['overview','routine','content','schedule','students','finance','growth','assistant','settings','crm']) {
+  for (const id of ['overview','routine','content','schedule','students','finance','growth','assistant','settings','crm','attendance']) {
     await pages[1].goto(new URL('/#'+id,local).href);
     await pages[1].locator('main h1').waitFor();
     assert.ok(await pages[1].evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),id);
   }
   assert.deepEqual(errors,[]);
   await browser.close(); browser=undefined;
-  console.log('PASS Cloudflare: login em dois navegadores e dez telas no celular sem erros');
+  console.log('PASS Cloudflare: login em dois navegadores e onze telas no celular sem erros');
 
   const webhookPath = '/api/integrations/whatsapp/webhook';
   const meta = {

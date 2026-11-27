@@ -28,6 +28,10 @@ export function date(value: unknown, name: string): string {
   if (!Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value || value < '1900-01-01' || value > '2200-12-31') return fail(`${name}: data inválida.`);
   return value;
 }
+export function time(value: unknown): string {
+  if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return fail('Horário inválido (HH:MM).');
+  return value;
+}
 export function choice<T extends string>(value: unknown, values: readonly T[], name: string): T {
   if (typeof value !== 'string' || !values.includes(value as T)) return fail(`${name}: opção inválida.`);
   return value as T;
@@ -59,12 +63,12 @@ export function validateEntity(collection: Collection, raw: unknown, store: Pick
     }
     case 'classes': {
       const capacity = number(d.capacity, 'Vagas', 500, true, true);
-      if (typeof d.startTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(d.startTime)) fail('Horário inválido (HH:MM).');
+      const startTime = time(d.startTime);
       if (!Array.isArray(d.studentIds) || d.studentIds.some(id => typeof id !== 'string' || !store.get('students', id))) fail('A lista de alunos contém um cadastro inexistente.');
       const ids = d.studentIds as string[];
       if (new Set(ids).size !== ids.length) fail('Um aluno não pode ser inscrito duas vezes na mesma aula.');
       if (ids.length > capacity) fail('A quantidade de alunos ultrapassa as vagas da aula.');
-      return { title: text(d.title, 'Nome da aula'), date: date(d.date, 'Data'), startTime: d.startTime, duration: number(d.duration, 'Duração', 480, true, true), capacity, instructor: text(d.instructor, 'Instrutor'), studentIds: ids, syncToGoogle: bool(d.syncToGoogle ?? false, 'Enviar ao Google Agenda') };
+      return { title: text(d.title, 'Nome da aula'), date: date(d.date, 'Data'), startTime, duration: number(d.duration, 'Duração', 480, true, true), capacity, instructor: text(d.instructor, 'Instrutor'), studentIds: ids, syncToGoogle: bool(d.syncToGoogle ?? false, 'Enviar ao Google Agenda') };
     }
     case 'tasks': return { title: text(d.title, 'Tarefa'), area: text(d.area, 'Área', 80), dueDate: date(d.dueDate, 'Prazo'), done: bool(d.done, 'Conclusão') };
     case 'content': return { title: text(d.title, 'Título'), channel: choice(d.channel, ['Instagram', 'WhatsApp'], 'Canal'), objective: text(d.objective, 'Objetivo'), scheduledDate: date(d.scheduledDate, 'Data'), status: choice(d.status, ['idea', 'draft', 'scheduled', 'published'], 'Etapa'), body: text(d.body ?? '', 'Conteúdo', 12000, true) };

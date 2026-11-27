@@ -1,0 +1,342 @@
+.attendance-heading {
+  margin-bottom: 20px;
+}
+
+.attendance-tabs {
+  display: inline-flex;
+  gap: 4px;
+  max-width: 100%;
+  margin-bottom: 17px;
+  padding: 4px;
+  border: 1px solid #e3e8dd;
+  border-radius: 10px;
+  background: #edf0e9;
+}
+
+.attendance-tabs button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 42px;
+  padding: 8px 13px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #526652;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.attendance-tabs button[aria-selected='true'] {
+  color: #294c39;
+  background: #fff;
+  box-shadow: 0 1px 4px #253e3314;
+}
+
+.attendance-layout {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.attendance-filters.card {
+  display: grid;
+  grid-template-columns: minmax(145px, 175px) minmax(0, 1fr);
+  align-items: end;
+  gap: 13px;
+  padding: 16px 20px;
+}
+
+.attendance-history-filters.card {
+  grid-template-columns: repeat(2, minmax(145px, 175px)) minmax(120px, 1fr) auto;
+}
+
+.attendance-filters input,
+.attendance-filters select,
+.attendance-add select {
+  width: 100%;
+  min-width: 0;
+  min-height: 41px;
+}
+
+.attendance-filters .field,
+.attendance-add .field {
+  color: #53674d;
+  font-size: 12px;
+}
+
+.attendance-filters .button {
+  min-height: 41px;
+}
+
+.attendance-empty {
+  padding-bottom: 24px;
+  text-align: center;
+}
+
+.attendance-empty .empty-state {
+  padding-bottom: 17px;
+}
+
+.attendance-empty a {
+  text-decoration: none;
+}
+
+.attendance-class-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 14px;
+}
+
+.attendance-class-header h2 {
+  font-family: 'Manrope', sans-serif;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.attendance-class-info {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px 13px;
+  margin-top: 5px;
+  color: #596a54;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.attendance-class-info span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.attendance-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #f0f2ec;
+  color: #4f624d;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.attendance-status.saved {
+  background: #e8f1e2;
+  color: #355e40;
+}
+
+.attendance-status.pending {
+  background: #fcf1da;
+  color: #735521;
+}
+
+.attendance-status.absent {
+  background: #f8e9e4;
+  color: #874c46;
+}
+
+.attendance-roster,
+.attendance-history-list {
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+
+.attendance-roster-row,
+.attendance-history-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.attendance-roster-row > div,
+.attendance-history-list strong {
+  overflow-wrap: anywhere;
+}
+
+.attendance-roster-row .muted {
+  margin-top: 3px;
+  color: #697664;
+  font-size: 11px;
+}
+
+.attendance-marks {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 3px;
+  border: 1px solid #e6ebe0;
+  border-radius: 8px;
+  background: #f4f6f1;
+}
+
+.attendance-marks:disabled {
+  opacity: .65;
+}
+
+.attendance-mark {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+
+.attendance-mark input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.attendance-mark input:focus-visible + span {
+  outline: 2px solid #6f9166;
+  outline-offset: 1px;
+}
+
+.attendance-mark span {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  padding: 5px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  color: #51634d;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.attendance-mark.unmarked input:checked + span {
+  background: #fff;
+  border-color: #dfe6db;
+}
+
+.attendance-mark.present input:checked + span {
+  background: #e0edda;
+  border-color: #c8dcc1;
+  color: #365c40;
+}
+
+.attendance-mark.absent input:checked + span {
+  background: #f7e6e1;
+  border-color: #eacdc6;
+  color: #874c46;
+}
+
+.attendance-add {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-top: 17px;
+}
+
+.attendance-add .field {
+  flex: 1 1 190px;
+  max-width: 330px;
+}
+
+.attendance-add .button {
+  min-height: 41px;
+}
+
+.attendance-save {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 17px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.attendance-save p {
+  color: #5a6b54;
+  font-size: 13px;
+}
+
+.attendance-save p span {
+  margin: 0 2px;
+}
+
+.attendance-history-list li:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.attendance-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid #ebdecc;
+  border-radius: 8px;
+  background: #fcf5e8;
+  color: #744c29;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+@media (max-width: 950px) {
+  .attendance-history-filters.card {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .attendance-tabs {
+    display: flex;
+  }
+
+  .attendance-tabs button {
+    flex: 1 1 auto;
+  }
+
+  .attendance-filters.card {
+    padding: 14px;
+  }
+
+  .attendance-filters:not(.attendance-history-filters) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attendance-roster-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .attendance-marks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .attendance-mark span {
+    min-height: 42px;
+  }
+
+  .attendance-add .field {
+    max-width: none;
+  }
+
+  .attendance-save .button {
+    min-height: 44px;
+  }
+}

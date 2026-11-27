@@ -50,6 +50,54 @@ try {
   assert.deepEqual(yogaClass.studentIds, [student.id]);
   console.log('PASS criação de aula e limite de vagas no navegador');
 
+  const guest = current.students.find(item => item.name === 'Ana Martins');
+  assert.ok(guest);
+  const triggerAttendance = () => page.getByRole('navigation', { name: 'Navegação principal' }).getByRole('button', { name: 'Chamada', exact: true });
+  const attendanceHeading = () => page.getByRole('heading', { name: 'Chamada', exact: true });
+  const attendanceTab = name => page.getByRole('tab', { name, exact: true });
+  const attendanceGroup = name => page.getByRole('group', { name: `Chamada de ${name}`, exact: true });
+  const radio = (name, status) => attendanceGroup(name).getByRole('radio', { name: status, exact: true });
+  async function openClassAttendance() {
+    await page.getByLabel('Data da aula', { exact: true }).fill(yogaClass.date);
+    await page.getByLabel('Aula e horário').selectOption(yogaClass.id);
+    await attendanceGroup(student.name).waitFor();
+  }
+
+  await triggerAttendance().click();
+  await attendanceHeading().waitFor();
+  await attendanceTab('Registrar chamada').click();
+  await openClassAttendance();
+  assert.equal(await radio(student.name, 'Sem marcação').isChecked(), true);
+  assert.equal(await attendanceGroup(guest.name).count(), 0);
+  await radio(student.name, 'Presente').check();
+  await page.getByLabel('Aluno para adicionar').selectOption(guest.id);
+  await page.getByRole('button', { name: 'Adicionar à chamada', exact: true }).click();
+  await radio(guest.name, 'Falta').check();
+  const attendanceSaved = page.waitForResponse(response => response.url().endsWith(`/api/attendance/${yogaClass.id}`) && response.request().method() === 'PATCH');
+  await page.getByRole('button', { name: 'Salvar chamada', exact: true }).click();
+  assert.equal((await attendanceSaved).status(), 200);
+  await page.getByText('Chamada salva', { exact: true }).waitFor();
+  assert.deepEqual((await state()).classes.find(item => item.id === yogaClass.id).studentIds, [student.id]);
+
+  await page.reload();
+  await attendanceHeading().waitFor();
+  await openClassAttendance();
+  assert.equal(await radio(student.name, 'Presente').isChecked(), true);
+  assert.equal(await radio(guest.name, 'Falta').isChecked(), true);
+  await attendanceTab('Histórico').click();
+  await page.getByLabel('De', { exact: true }).fill(yogaClass.date);
+  await page.getByLabel('Até', { exact: true }).fill(yogaClass.date);
+  await page.getByRole('button', { name: 'Buscar', exact: true }).click();
+  const attendanceRecord = page.getByRole('article').filter({ has: page.getByRole('heading', { name: yogaClass.title, exact: true }) });
+  await attendanceRecord.getByText(student.name, { exact: true }).waitFor();
+  await attendanceRecord.getByText(guest.name, { exact: true }).waitFor();
+  await attendanceRecord.getByText('Presente', { exact: true }).waitFor();
+  await attendanceRecord.getByText('Falta', { exact: true }).waitFor();
+  await page.getByRole('tabpanel', { name: 'Histórico', exact: true }).getByRole('combobox').selectOption(guest.id);
+  await attendanceRecord.getByText(student.name, { exact: true }).waitFor({ state: 'hidden' });
+  await attendanceRecord.getByText(guest.name, { exact: true }).waitFor();
+  console.log('PASS Chamada: presença, falta e aluno extra persistem no histórico sem alterar inscrições');
+
   await go('finance');
   await page.getByRole('button', { name: 'Novo lançamento', exact: true }).click();
   await page.getByLabel('Descrição', { exact: true }).fill('Mensalidade teste navegador');
@@ -176,8 +224,12 @@ try {
   assert.equal((await secondPage.request.get(base+'/api/state')).status(),401);await second.close();
   console.log('PASS PIN, configurações e memória compartilhadas entre dois navegadores independentes; logout protege API');
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const id of ['overview', 'students', 'schedule', 'finance', 'routine', 'content', 'growth', 'assistant', 'settings', 'crm']) {
+  for (const id of ['overview', 'students', 'schedule', 'finance', 'routine', 'content', 'growth', 'assistant', 'settings', 'attendance', 'crm']) {
     await go(id);
+    if (id === 'attendance') {
+      await attendanceHeading().waitFor();
+      await openClassAttendance();
+    }
     const dimensions = await page.evaluate(() => ({ content: document.documentElement.scrollWidth, viewport: window.innerWidth }));
     assert.ok(dimensions.content <= dimensions.viewport, `${id}: overflow ${dimensions.content}/${dimensions.viewport}`);
   }
@@ -195,7 +247,7 @@ try {
   await page.getByRole('heading', { name: 'Seus alunos', exact: true }).waitFor();
   assert.equal(await page.getByRole('button', { name: 'Fechar menu', exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log('PASS dez telas em celular, menu acessível e nenhum erro JavaScript');
+  console.log('PASS onze telas em celular, menu acessível e nenhum erro JavaScript');
 } catch (error) {
   await page.screenshot({ path: '/tmp/studio-browser-failure.png', fullPage: true }).catch(() => {});
   throw error;

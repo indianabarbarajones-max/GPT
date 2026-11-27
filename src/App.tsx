@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bell, CalendarDays, CheckSquare, ChevronDown, Flower2, Inbox, LayoutDashboard, Menu, MessageSquare, Settings2, Sparkles, Sprout, Users, Wallet, X } from 'lucide-react';
+import { ArrowRight, Bell, CalendarDays, CheckSquare, ChevronDown, ClipboardCheck, Flower2, Inbox, LayoutDashboard, Menu, MessageSquare, Settings2, Sparkles, Sprout, Users, Wallet, X } from 'lucide-react';
 import type { Collection, CrmAttention, StudioState, View, ViewProps } from '../shared/types';
 import { request, today } from './lib';
 import Login from './views/Login';
@@ -7,6 +7,7 @@ import Settings from './views/Settings';
 import Overview from './views/Overview';
 import Students from './views/Students';
 import Schedule from './views/Schedule';
+import Attendance from './views/Attendance';
 import Finance from './views/Finance';
 import Routine from './views/Routine';
 import Content from './views/Communications';
@@ -16,10 +17,13 @@ import Assistant from './views/Assistant';
 
 const nav = [
   { id:'overview',label:'Visão geral',icon:LayoutDashboard }, { id:'schedule',label:'Agenda e aulas',icon:CalendarDays },
+  { id:'attendance',label:'Chamada',icon:ClipboardCheck },
   { id:'routine',label:'Minha rotina',icon:CheckSquare },{ id:'content',label:'Marketing e conteúdo',icon:MessageSquare },
   { id:'crm',label:'CRM',icon:Inbox },{ id:'students',label:'Alunos',icon:Users },{ id:'finance',label:'Financeiro',icon:Wallet },
   { id:'growth',label:'Crescimento',icon:Sprout },{ id:'assistant',label:'Assistente',icon:Sparkles },{ id:'settings',label:'Configurações',icon:Settings2 }
 ] as const;
+const isServerView = (view: View) => view === 'crm' || view === 'attendance';
+
 export default function App() {
   const [state,setState] = useState<StudioState>();
   const [error,setError] = useState('');
@@ -34,7 +38,7 @@ export default function App() {
   const [toast,setToast] = useState('');
   const notify = useCallback((message:string) => setToast(message), []);
   const online = Boolean(authenticated && state && !state.storage);
-  const view = state?.storage && selectedView === 'crm' ? 'overview' : selectedView;
+  const view = state?.storage && isServerView(selectedView) ? 'overview' : selectedView;
   const refreshCrmAttention = useCallback(() => {
     if (!online || document.hidden) return;
     crmAttentionRequest.current?.abort();
@@ -71,12 +75,12 @@ export default function App() {
   const remove: ViewProps['remove'] = async (collection,id) => { await request(`/api/${collection}/${id}`,{method:'DELETE'}); await refresh(); notify('Registro excluído.'); };
   const late = state?.transactions.filter(t=>t.status==='pending'&&t.dueDate<today()) || [];
   const upcomingTasks = state?.tasks.filter(t=>!t.done&&t.dueDate<=today()) || [];
-  const views = { students:Students,schedule:Schedule,finance:Finance,routine:Routine,content:Content,growth:Growth,assistant:Assistant,settings:Settings };
+  const views = { students:Students,schedule:Schedule,attendance:Attendance,finance:Finance,routine:Routine,content:Content,growth:Growth,assistant:Assistant,settings:Settings };
   const Active = view === 'overview' || view === 'crm' ? null : views[view];
   if (authenticated === null) return <div className="loading-state"><Flower2 size={38}/><p>{authError || 'Abrindo seu studio…'}</p>{authError && <button className="button primary" onClick={()=>void checkAuth()}>Tentar novamente</button>}</div>;
   if (!authenticated) return <Login onSuccess={()=>{setAuthenticated(true);setError('');}}/>;
   return <div className="app-shell"><a className="skip-link" href="#main">Pular para o conteúdo</a>{mobile && <button className="sidebar-backdrop" aria-label="Fechar menu" onClick={()=>setMobile(false)}/>}
-    <aside className={`sidebar ${mobile?'mobile-open':''}`}><a className="brand" href="#overview" onClick={()=>navigate('overview')}><span className="brand-symbol"><Flower2 size={31} strokeWidth={1.3}/></span><span>studio<span className="brand-flow">flow</span><small>GESTÃO COM PROPÓSITO</small></span></a><button className="studio-switch" onClick={()=>navigate('settings')}><span className="studio-avatar">{(state?.settings.studioName||'S').slice(0,1)}</span><span><strong>{state?.settings.studioName || 'Seu studio'}</strong><small>Seu espaço de gestão</small></span><ChevronDown size={15}/></button><span className="nav-caption">ESPAÇO DE TRABALHO</span><nav aria-label="Navegação principal">{nav.filter(item => item.id !== 'crm' || !state?.storage).map(({id,label,icon:Icon})=><button key={id} className={`nav-item ${view===id?'active':''} ${id==='assistant'?'nav-assistant':''}`} aria-current={view===id?'page':undefined} onClick={()=>navigate(id)}><Icon size={19} strokeWidth={1.65}/><span>{label}</span>{id==='assistant' && <span className="nav-new">NOVO</span>}{id==='overview' && view===id && <span className="nav-active-dot"/>}</button>)}</nav><div className="sidebar-bottom">{!state?.storage && <button className="button ghost" onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});setAuthenticated(false);setState(undefined);}catch(e){notify((e as Error).message);}}}>Sair do studio</button>}<div className="sidebar-note"><Sprout size={24} strokeWidth={1.4}/><strong>Um negócio que floresce</strong><p>Começa com pequenos cuidados, todos os dias.</p></div><button className="profile-button" onClick={()=>navigate('settings')}><span className="profile-avatar">{state?.settings.ownerName.slice(0,1)||'V'}</span><span><strong>{state?.settings.ownerName || 'Equipe'}</strong><small>Gestão do studio</small></span><Settings2 size={17}/></button></div></aside>
+    <aside className={`sidebar ${mobile?'mobile-open':''}`}><a className="brand" href="#overview" onClick={()=>navigate('overview')}><span className="brand-symbol"><Flower2 size={31} strokeWidth={1.3}/></span><span>studio<span className="brand-flow">flow</span><small>GESTÃO COM PROPÓSITO</small></span></a><button className="studio-switch" onClick={()=>navigate('settings')}><span className="studio-avatar">{(state?.settings.studioName||'S').slice(0,1)}</span><span><strong>{state?.settings.studioName || 'Seu studio'}</strong><small>Seu espaço de gestão</small></span><ChevronDown size={15}/></button><span className="nav-caption">ESPAÇO DE TRABALHO</span><nav aria-label="Navegação principal">{nav.filter(item => !state?.storage || !isServerView(item.id)).map(({id,label,icon:Icon})=><button key={id} className={`nav-item ${view===id?'active':''} ${id==='assistant'?'nav-assistant':''}`} aria-current={view===id?'page':undefined} onClick={()=>navigate(id)}><Icon size={19} strokeWidth={1.65}/><span>{label}</span>{id==='assistant' && <span className="nav-new">NOVO</span>}{id==='overview' && view===id && <span className="nav-active-dot"/>}</button>)}</nav><div className="sidebar-bottom">{!state?.storage && <button className="button ghost" onClick={async()=>{try{await request('/api/auth/logout',{method:'POST'});setAuthenticated(false);setState(undefined);}catch(e){notify((e as Error).message);}}}>Sair do studio</button>}<div className="sidebar-note"><Sprout size={24} strokeWidth={1.4}/><strong>Um negócio que floresce</strong><p>Começa com pequenos cuidados, todos os dias.</p></div><button className="profile-button" onClick={()=>navigate('settings')}><span className="profile-avatar">{state?.settings.ownerName.slice(0,1)||'V'}</span><span><strong>{state?.settings.ownerName || 'Equipe'}</strong><small>Gestão do studio</small></span><Settings2 size={17}/></button></div></aside>
     <div className="workspace">
       <header className="topbar">
         <div className="topbar-left">

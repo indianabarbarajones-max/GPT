@@ -17,6 +17,7 @@ const api=(path,method,data)=>page.evaluate(async({path,method,data})=>{const r=
 try{
  await page.goto(url);await page.getByRole('heading',{name:/Seu dia no studio/}).waitFor();
  assert.equal((await state()).storage,'browser');assert.equal((await state()).aiConfigured,false);
+ assert.equal(await page.getByRole('navigation').getByRole('button',{name:'Chamada',exact:true}).count(),0);
  await page.getByRole('navigation').getByRole('button',{name:'Alunos',exact:true}).click();
  await page.getByRole('button',{name:'Novo aluno',exact:true}).click();
  await page.getByLabel('Nome completo').fill('Pessoa Portable');
