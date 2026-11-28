@@ -1,11 +1,13 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "studio-flow",
+  "name": "gpt",
   "main": "worker/index.ts",
   "compatibility_date": "2026-08-06",
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": true,
   "preview_urls": false,
+  "keep_vars": true,
+  "build": { "command": "npm run build" },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -16,7 +18,6 @@
     "bindings": [{ "name": "STUDIO", "class_name": "Studio" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Studio"] }],
-  "vars": { "AI_MODEL": "gpt-4.1-mini" },
   "secrets": { "required": ["APP_PIN"] },
   "observability": { "enabled": false }
 }
