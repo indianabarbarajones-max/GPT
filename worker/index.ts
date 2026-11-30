@@ -5,13 +5,9 @@ import { PinAuth, type AuthRequest, type AuthResponse } from '../server/auth.ts'
 import { GoogleIntegration, GoogleIntegrationError } from '../server/google.ts';
 import { assistant } from '../server/assistant.ts';
 import { object, validateEntity, validateSettings, ValidationError } from '../server/validation.ts';
-import { CrmHttpError } from '../server/crm.ts';
-import { routeCrm } from '../server/crm-routes.ts';
-import { AttendanceHttpError, routeAttendance } from '../server/attendance.ts';
-import { WhatsAppError, WhatsAppIntegration, whatsappWebhookBodyLimit, whatsappWebhookPath, type WhatsAppConfig } from '../server/whatsapp.ts';
 import type { Collection, Entity, YogaClass } from '../shared/types.ts';
 
-interface Env extends WhatsAppConfig {
+interface Env {
   STUDIO: DurableObjectNamespace<Studio>;
   ASSETS: Fetcher;
   APP_PIN: string;
@@ -39,9 +35,9 @@ function secureResponse(response: Response, request: Request): Response {
 
 class HttpError extends Error { constructor(public status: number, message: string) { super(message); } }
 
-async function readBody(request: Request, limit: number): Promise<Uint8Array> {
+async function bodyOf(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
-  if (!reader) return new Uint8Array();
+  if (!reader) return {};
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
@@ -49,19 +45,14 @@ async function readBody(request: Request, limit: number): Promise<Uint8Array> {
       const next = await reader.read();
       if (next.done) break;
       size += next.value.byteLength;
-      if (size > limit) { await reader.cancel(); throw new HttpError(413, 'Solicitação muito grande.'); }
+      if (size > 65536) { await reader.cancel(); throw new HttpError(413, 'Solicitação muito grande.'); }
       chunks.push(next.value);
     }
   } finally { reader.releaseLock(); }
+  if (!size) return {};
   const bytes = new Uint8Array(size);
   let offset = 0;
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  return bytes;
-}
-
-async function bodyOf(request: Request): Promise<unknown> {
-  const bytes = await readBody(request, 65536);
-  if (!bytes.length) return {};
   try { return JSON.parse(new TextDecoder().decode(bytes)); }
   catch { throw new HttpError(400, 'O corpo da solicitação contém JSON inválido.'); }
 }
@@ -89,7 +80,6 @@ function authResponse(action: (res: AuthResponse) => unknown): Response {
 /** One named object per deployment: all devices share the same persistent studio. */
 export class Studio extends DurableObject<Env> {
   private readonly store: Repository;
-  private readonly whatsapp: WhatsAppIntegration;
   private auth?: PinAuth;
   private google?: GoogleIntegration;
   private origin?: string;
@@ -100,14 +90,12 @@ export class Studio extends DurableObject<Env> {
       run: (sql, ...bindings) => { ctx.storage.sql.exec(sql, ...bindings); },
       transaction: operation => ctx.storage.transactionSync(operation),
     });
-    this.whatsapp = new WhatsAppIntegration(env);
   }
 
   async fetch(request: Request): Promise<Response> {
     try { return secureResponse(await this.route(request), request); }
     catch (error) {
-      const status = error instanceof HttpError || error instanceof CrmHttpError || error instanceof WhatsAppError || error instanceof AttendanceHttpError
-        ? error.status : error instanceof ValidationError ? 400 : error instanceof GoogleIntegrationError ? 502 : 500;
+      const status = error instanceof HttpError ? error.status : error instanceof ValidationError ? 400 : error instanceof GoogleIntegrationError ? 502 : 500;
       const message = status === 500 ? 'Não foi possível concluir a operação. Tente novamente.' : (error as Error).message;
       if (status === 500) console.error('Falha interna na API:', error instanceof Error ? error.name : 'UnknownError');
       return secureResponse(json({ error: message }, status), request);
@@ -126,16 +114,6 @@ export class Studio extends DurableObject<Env> {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
       const incoming = request.headers.get('Origin');
       if ((incoming && incoming !== origin) || request.headers.get('Sec-Fetch-Site') === 'cross-site') throw new HttpError(403, 'Origem não autorizada para alterações.');
-    }
-    if (path === whatsappWebhookPath && method === 'GET') {
-      return new Response(this.whatsapp.verifyChallenge(url.searchParams), { headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
-    }
-    if (path === whatsappWebhookPath && method === 'POST') {
-      const encoding = request.headers.get('Content-Encoding');
-      if (encoding && encoding.toLowerCase() !== 'identity') throw new HttpError(415, 'Codificação da solicitação não suportada.');
-      const bytes = await readBody(request, whatsappWebhookBodyLimit);
-      this.whatsapp.receiveWebhook(this.store.crm, bytes, request.headers.get('X-Hub-Signature-256'));
-      return new Response(null, { status: 200 });
     }
     if (!this.auth) this.auth = new PinAuth(this.store, this.env.APP_PIN, url.protocol === 'https:');
     if (!this.google || this.origin !== origin) {
@@ -158,13 +136,6 @@ export class Studio extends DurableObject<Env> {
     if (path === '/api/auth/logout' && method === 'POST') return authResponse(res => auth.logout(authRequest, res));
     const session = auth.session(authRequest);
     if (!session) throw new HttpError(401, 'Entre com o PIN para acessar o studio.');
-    if (path === '/api/crm' || path.startsWith('/api/crm/')) {
-      const result = await routeCrm(this.store.crm, this.whatsapp, method, path, () => bodyOf(request));
-      return result.data === undefined ? new Response(null, { status: result.status }) : json(result.data, result.status);
-    }
-    if (path === '/api/attendance' || path.startsWith('/api/attendance/')) {
-      return json(await routeAttendance(this.store.attendance, method, url, () => bodyOf(request)));
-    }
     if (path === '/api/state' && method === 'GET') {
       const state = this.store.state(Boolean(apiKey));
       state.classes = state.classes.map(cls => google.decorate(cls));

@@ -7,22 +7,8 @@ import { object, validateEntity, validateSettings, ValidationError } from './val
 import { assistant } from './assistant.ts';
 import { PinAuth } from './auth.ts';
 import { GoogleIntegration, GoogleIntegrationError } from './google.ts';
-import { CrmHttpError } from './crm.ts';
-import { routeCrm } from './crm-routes.ts';
-import { AttendanceHttpError, routeAttendance } from './attendance.ts';
-import { WhatsAppError, WhatsAppIntegration, whatsappWebhookBodyLimit, whatsappWebhookPath, type WhatsAppConfig } from './whatsapp.ts';
 
-interface AppOptions {
-  databasePath?: string;
-  aiApiKey?: string;
-  aiModel?: string;
-  appPin?: string;
-  production?: boolean;
-  appOrigin?: string;
-  seedDemo?: boolean;
-  whatsapp?: WhatsAppConfig;
-  whatsappFetch?: typeof fetch;
-}
+interface AppOptions { databasePath?: string; aiApiKey?: string; aiModel?: string; appPin?: string; production?: boolean; appOrigin?: string; seedDemo?: boolean }
 export function createApp(options: AppOptions = {}) {
   const production = options.production ?? process.env.NODE_ENV === 'production';
   const originText = options.appOrigin ?? process.env.APP_ORIGIN ?? process.env.RENDER_EXTERNAL_URL ?? '';
@@ -34,7 +20,6 @@ export function createApp(options: AppOptions = {}) {
   const store = new Store(databasePath, { seedDemo: options.seedDemo });
   const auth = new PinAuth(store, pin, production);
   const google = new GoogleIntegration(store, { databasePath, appOrigin: origin });
-  const whatsapp = new WhatsAppIntegration(options.whatsapp ?? (process.env as WhatsAppConfig), options.whatsappFetch);
   const apiKey = (options.aiApiKey ?? process.env.AI_API_KEY ?? '').trim();
   const aiModel = (options.aiModel ?? process.env.AI_MODEL ?? '').trim() || 'gpt-4.1-mini';
   const app = express();
@@ -62,14 +47,6 @@ export function createApp(options: AppOptions = {}) {
     } catch { return res.status(403).json({ error: 'Endereço de acesso inválido.' }); }
     next();
   });
-  app.get(whatsappWebhookPath, (req, res) => {
-    const query = new URL(req.originalUrl, 'http://localhost').searchParams;
-    res.type('text/plain').send(whatsapp.verifyChallenge(query));
-  });
-  app.post(whatsappWebhookPath, express.raw({ type: () => true, limit: whatsappWebhookBodyLimit, inflate: false }), (req, res) => {
-    whatsapp.receiveWebhook(store.crm, req.body ?? new Uint8Array(), req.get('X-Hub-Signature-256'));
-    res.status(200).end();
-  });
   app.use(express.json({ limit: '64kb' }));
   app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
   app.get('/api/auth/status', (req, res) => res.json({ authenticated: Boolean(auth.session(req)) }));
@@ -79,16 +56,6 @@ export function createApp(options: AppOptions = {}) {
     const session = auth.session(req);
     if (!session) return res.status(401).json({ error: 'Entre com o PIN para acessar o studio.' });
     res.locals.sessionId = session; next();
-  });
-  app.use('/api/crm', async (req, res) => {
-    const path = req.originalUrl.split('?', 1)[0];
-    const result = await routeCrm(store.crm, whatsapp, req.method, path, async () => req.body ?? {});
-    if (result.data === undefined) res.status(result.status).end();
-    else res.status(result.status).json(result.data);
-  });
-  app.use('/api/attendance', async (req, res) => {
-    const url = new URL(req.originalUrl, 'http://localhost');
-    res.json(await routeAttendance(store.attendance, req.method, url, async () => req.body ?? {}));
   });
   app.get('/api/state', (_req, res) => { const state = store.state(Boolean(apiKey)); state.classes = state.classes.map(c => google.decorate(c)); res.json(state); });
   app.patch('/api/settings', (req, res) => res.json(store.setSettings(validateSettings(req.body, store.settings()))));
@@ -143,14 +110,10 @@ export function createApp(options: AppOptions = {}) {
   const dist = resolve('dist');
   if (existsSync(resolve(dist, 'index.html'))) { app.use(express.static(dist)); app.get('/{*path}', (_req, res) => res.sendFile(resolve(dist, 'index.html'))); }
   app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    if (error instanceof CrmHttpError || error instanceof WhatsAppError || error instanceof AttendanceHttpError) return res.status(error.status).json({ error: error.message });
     if (error instanceof GoogleIntegrationError) return res.status(502).json({ error: error.message });
     if (error instanceof ValidationError) return res.status(400).json({ error: error.message });
     if (error instanceof SyntaxError) return res.status(400).json({ error: 'O corpo da solicitação contém JSON inválido.' });
-    if (typeof error === 'object' && error && 'type' in error) {
-      if (error.type === 'entity.too.large') return res.status(413).json({ error: 'Solicitação muito grande.' });
-      if (error.type === 'encoding.unsupported') return res.status(415).json({ error: 'Codificação da solicitação não suportada.' });
-    }
+    if (typeof error === 'object' && error && 'type' in error && error.type === 'entity.too.large') return res.status(413).json({ error: 'Solicitação muito grande.' });
     console.error('Falha interna na API:', error instanceof Error ? error.name : 'UnknownError');
     return res.status(500).json({ error: 'Não foi possível concluir a operação. Tente novamente.' });
   });
