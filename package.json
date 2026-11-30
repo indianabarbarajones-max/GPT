@@ -17,6 +17,7 @@
     "build:portable": "tsc --noEmit && node scripts/build-portable.mjs",
     "test:portable": "npm run build:portable && node tests/portable.mjs",
     "deploy": "wrangler deploy",
+    "deploy:with-pin": "node scripts/deploy-with-pin.mjs",
     "dev:cloudflare": "wrangler dev",
     "check:cloudflare": "wrangler deploy --dry-run --outdir .data/cloudflare-build",
     "test:cloudflare": "npm run build && npm run check:cloudflare && node tests/cloudflare.mjs"

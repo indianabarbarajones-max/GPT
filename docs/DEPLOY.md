@@ -39,6 +39,16 @@ As alterações precisam ser aplicadas à versão publicada conforme a ação ex
 
 O banco e a chave gerada de proteção dos tokens ficam no armazenamento privado persistente de **STUDIO**; não dependem de arquivos temporários. A chave não aparece nas respostas da API ou no navegador. É possível fornecer **INTEGRATION_ENCRYPTION_KEY** como segredo separado, com 32 bytes em hexadecimal ou Base64, antes de conectar o Google; não troque essa chave mantendo tokens antigos.
 
+### Enviar o PIN durante a publicação
+
+Se o deploy do Worker **gpt** falhar ao reutilizar `APP_PIN`, estes passos enviam o PIN junto com o código na mesma publicação.
+
+1. No Worker **gpt**, abra **Settings → Build**. Confira se **Production branch** é `studio-flow-free`.
+2. Em **Build variables and secrets**, adicione `APP_PIN` como **Secret** nas configurações de produção. Informe o PIN de 4 a 12 dígitos diretamente no painel.
+3. Em **Build configuration**, defina o **Deploy command** de produção como `npm run deploy:with-pin` e salve. Dispare um novo build de produção.
+4. Após a publicação, confira o acesso ao site com o PIN e verifique a presença de `APP_PIN` em **Settings → Variables and Secrets** do Worker.
+5. Volte o **Deploy command** para `npx wrangler deploy` e remova a entrada temporária `APP_PIN` em **Build variables and secrets**. Deixe o segredo do Worker em **Settings → Variables and Secrets** para as próximas publicações.
+
 ### Preservar dados e atualizar
 
 Atualize o Worker mantendo o recurso **STUDIO**, a classe **Studio**, a migração SQLite e o identificador fixo `studio`. Excluir o aplicativo, o armazenamento ou recriar a publicação em outro projeto não transporta os cadastros. Uma instalação nova começa vazia; os dados de uma versão Node ou HTML não são importados automaticamente.
